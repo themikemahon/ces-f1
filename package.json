@@ -39,5 +39,18 @@
   },
   "overrides": {
     "vite": "npm:rolldown-vite@7.2.5"
-  }
+  },
+  "description": "A touch-enabled 3D interactive experience featuring a McLaren F1 race car for CES 2025.",
+  "main": "eslint.config.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/themikemahon/ces-f1.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/themikemahon/ces-f1/issues"
+  },
+  "homepage": "https://github.com/themikemahon/ces-f1#readme"
 }

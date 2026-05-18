@@ -1,9 +1,10 @@
 import { useState } from 'react'
 
-export function ModelSelector({ selectedModel, onModelChange }) {
+export function ModelSelector({ selectedModel, onModelChange, driver, onDriverChange }) {
   const [isOpen, setIsOpen] = useState(false)
-  
+
   const models = [
+    { id: 'mcl40', name: 'McLaren MCL40' },
     { id: 'f1-geometry', name: 'F1 Car (Geometry)' },
     { id: 'lamborghini', name: 'Lamborghini Urus' }
   ]
@@ -46,6 +47,23 @@ export function ModelSelector({ selectedModel, onModelChange }) {
               )}
             </button>
           ))}
+        </div>
+      )}
+
+      {selectedModel === 'mcl40' && onDriverChange && (
+        <div className="driver-toggle">
+          <button
+            className={`driver-option ${driver === 'norris' ? 'selected' : ''}`}
+            onClick={() => onDriverChange('norris')}
+          >
+            Norris
+          </button>
+          <button
+            className={`driver-option ${driver === 'piastri' ? 'selected' : ''}`}
+            onClick={() => onDriverChange('piastri')}
+          >
+            Piastri
+          </button>
         </div>
       )}
     </div>
