@@ -1,10 +1,13 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useCallback } from 'react'
 import * as THREE from 'three'
 import { Canvas } from '@react-three/fiber'
 import { Environment, Lightformer, ContactShadows, OrbitControls } from '@react-three/drei'
-import { EffectComposer, Bloom } from '@react-three/postprocessing'
+import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing'
+import { Suspense } from 'react'
 import { Porsche911 } from './components/3D/Porsche911_Lambo_Style'
 import { F1CarGeometry } from './components/3D/F1CarGeometry'
+import { McLarenMCL40 } from './components/3D/McLarenMCL40'
+import { HexCeiling, ReflectiveFloor } from './components/3D/Studio'
 import { Hotspots } from './components/3D/Hotspots'
 import { QRCodeComponent } from './components/UI/QRCode'
 import { NavigationBar } from './components/UI/NavigationBar'
@@ -16,15 +19,23 @@ import { IdleReset } from './components/Kiosk/IdleReset'
 import { RotationPrompt } from './components/Mobile/RotationPrompt'
 import './App.css'
 
-// Post-processing effects - subtle bloom including orange paint
+// Post-processing — narrow bloom + screen vignette to give a sense of depth.
+// Threshold raised + intensity dropped to prevent reflection blowouts at
+// certain rotation angles. Vignette darkens the corners so the floor's
+// "pool of light" base reads as atmospheric depth.
 function Effects() {
   return (
     <EffectComposer>
-      <Bloom 
-        luminanceThreshold={0.6} 
-        mipmapBlur 
-        luminanceSmoothing={0.4} 
-        intensity={1.2} 
+      <Bloom
+        luminanceThreshold={0.95}
+        mipmapBlur
+        luminanceSmoothing={0.3}
+        intensity={0.5}
+      />
+      <Vignette
+        eskil={false}
+        offset={0.18}
+        darkness={0.85}
       />
     </EffectComposer>
   )
@@ -35,7 +46,8 @@ function App() {
   const [isLoaded, setIsLoaded] = useState(false)
   const [focusHotspot, setFocusHotspot] = useState(null)
   const [isExitingFocus, setIsExitingFocus] = useState(false)
-  const [selectedModel, setSelectedModel] = useState('f1-geometry')
+  const [selectedModel, setSelectedModel] = useState('mcl40')
+  const [driver, setDriver] = useState('norris') // MCL40 livery: 'norris' | 'piastri'
   const [isQRModalOpen, setIsQRModalOpen] = useState(false)
   const controlsRef = useRef()
 
@@ -160,20 +172,20 @@ function App() {
     }
   }
 
-  const handleLoadComplete = () => {
+  // Stable identity so child components can put it in useEffect deps safely
+  const handleLoadComplete = useCallback(() => {
     setIsLoaded(true)
-  }
+  }, [])
 
   if (!isUnlocked) {
     return <PasswordGate onUnlock={handleUnlock} />
   }
 
-  if (!isLoaded) {
-    return <LoadingScreen onComplete={handleLoadComplete} />
-  }
-
   return (
     <div className="app">
+      {/* LoadingScreen overlays the Canvas — it uses drei's useProgress to
+          track real GLB+texture loads, then fades out when everything is in. */}
+      {!isLoaded && <LoadingScreen onComplete={handleLoadComplete} />}
       <RotationPrompt />
       <Canvas 
         gl={{ logarithmicDepthBuffer: true, antialias: false }} 
@@ -181,88 +193,133 @@ function App() {
         camera={{ position: [0, 0, 15], fov: 25 }}
         style={{ width: '100%', height: '100vh' }}
       >
-        {/* Black background that fades from gray floor */}
-        <color attach="background" args={['#000000']} />
-        <fog attach="fog" args={['#000000', 8, 25]} />
+        {/* Slightly gray background + matching fog gives a sense of space.
+            The screen-space Vignette in <Effects/> darkens the corners back
+            down so we still get the moody studio look. */}
+        <color attach="background" args={['#1a1a1c']} />
+        <fog attach="fog" args={['#1a1a1c', 10, 30]} />
         
-        {/* Dynamic car model based on selection */}
-        {selectedModel === 'f1-geometry' ? (
-          <F1CarGeometry 
-            rotation={[0, Math.PI / 1.5, 0]} 
-            scale={1.25} 
-            position={[0, -0.58, 0]}
+        {/* Dynamic car model based on selection.
+            For MCL40, the model + hotspots share a transform group so hotspot
+            positions are MODEL-LOCAL (defined in MCL40's own coord space).
+            ContactShadows lives inside the Suspense so it only bakes after the
+            model loads. */}
+        <Suspense fallback={null}>
+          {selectedModel === 'mcl40' ? (
+            <group
+              rotation={[0, Math.PI / 1.5, 0]}
+              scale={1.25}
+              position={[0, -1.16, 0]}
+            >
+              <McLarenMCL40 driver={driver} />
+              <Hotspots
+                onHotspotClick={handleHotspotClick}
+                focusMode={!!focusHotspot}
+                hideHotspots={isQRModalOpen}
+              />
+            </group>
+          ) : selectedModel === 'f1-geometry' ? (
+            <F1CarGeometry
+              rotation={[0, Math.PI / 1.5, 0]}
+              scale={1.25}
+              position={[0, -0.58, 0]}
+            />
+          ) : (
+            <Porsche911
+              rotation={[0, Math.PI / 1.5, 0]}
+              scale={0.015}
+            />
+          )}
+
+          {/* Contact shadows — sits above the MeshReflectorMaterial floor.
+              Tightened up so the car reads as planted, not floating: smaller
+              scale concentrates the shadow under the car, lower far gives
+              sharper edges, full opacity so it's not washed out by the slate
+              gray floor below. Re-keyed on model/driver so it re-bakes. */}
+          <ContactShadows
+            key={`shadow-${selectedModel}-${driver}`}
+            resolution={2048}
+            frames={1}
+            position={[0, -1.149, 0]}
+            scale={9}
+            blur={0.8}
+            opacity={1}
+            far={3}
+            color="#000000"
           />
-        ) : (
-          <Porsche911 
-            rotation={[0, Math.PI / 1.5, 0]} 
-            scale={0.015} 
-          />
-        )}
+        </Suspense>
         
-        {/* Diffuse lighting to avoid harsh reflections */}
-        <hemisphereLight intensity={1.2} />
-        
-        {/* High, wide-angle lights to minimize floor reflections */}
-        <directionalLight 
-          position={[0, 20, 0]} 
+        {/* Diffuse hemispheric base — sky/ground tinted */}
+        <hemisphereLight
+          color="#e8f0ff"
+          groundColor="#1a1a1a"
+          intensity={1.0}
+        />
+
+        {/* Overhead key from above */}
+        <directionalLight
+          position={[0, 20, 0]}
           intensity={0.6}
           target-position={[0, -1.16, 0]}
         />
-        
-        {/* Angled side lighting from high positions */}
-        <directionalLight 
-          position={[15, 15, 10]} 
-          intensity={0.3}
+
+        {/* Angled side keys */}
+        <directionalLight
+          position={[15, 15, 10]}
+          intensity={0.4}
           target-position={[0, -1.16, 0]}
         />
-        <directionalLight 
-          position={[-15, 15, 10]} 
-          intensity={0.3}
+        <directionalLight
+          position={[-15, 15, 10]}
+          intensity={0.4}
           target-position={[0, -1.16, 0]}
         />
-        
+
+        {/* Front fill — lifts the dark/carbon-fiber portions of the livery
+            that read flat without something reflecting back at the camera */}
+        <directionalLight
+          position={[0, 4, 12]}
+          intensity={0.7}
+          color="#fff5e8"
+          target-position={[0, 0, 0]}
+        />
+
+        {/* Subtle rim light from behind to define silhouette */}
+        <directionalLight
+          position={[0, 6, -10]}
+          intensity={0.5}
+          color="#cce0ff"
+          target-position={[0, 0, 0]}
+        />
+
         {/* Soft ambient fill */}
-        <ambientLight intensity={0.4} />
+        <ambientLight intensity={0.35} />
         
-        {/* Darker studio floor */}
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.16, 0]} receiveShadow>
-          <planeGeometry args={[100, 100, 32, 32]} />
-          <meshStandardMaterial 
-            color="#3a3a3a"
-            roughness={0.2}
-            metalness={0.6}
-            envMapIntensity={1.5}
-          />
-        </mesh>
-        
-        {/* Contact shadows for depth */}
-        <ContactShadows 
-          resolution={1024} 
-          frames={1} 
-          position={[0, -1.15, 0]} 
-          scale={15} 
-          blur={0.5} 
-          opacity={0.8} 
-          far={20} 
-        />
+        {/* Visible hex-pattern ceiling — the floor (below) reflects this,
+            so as the car auto-rotates the hex pattern sweeps across the
+            polished floor like a detail-bay reference photo. */}
+        <HexCeiling intensity={1} position={[0, 6, 0]} />
+
+        {/* Reflective floor */}
+        <ReflectiveFloor />
         
 
         
-        {/* High-resolution environment for better reflections */}
+        {/* Environment generates the cubemap that the car's clearcoat
+            samples for reflections. Hex pattern inside it means the hex
+            sweeps across the body as the car rotates.
+
+            Symmetric, lower-intensity side fills only — no front fill, since
+            its low position was creating that bloomed hot spot when its
+            reflection landed on the polished floor. */}
         <Environment resolution={1024}>
-          {/* Ceiling */}
-          <Lightformer intensity={2} rotation-x={Math.PI / 2} position={[0, 4, -9]} scale={[10, 1, 1]} />
-          <Lightformer intensity={2} rotation-x={Math.PI / 2} position={[0, 4, -6]} scale={[10, 1, 1]} />
-          <Lightformer intensity={2} rotation-x={Math.PI / 2} position={[0, 4, -3]} scale={[10, 1, 1]} />
-          <Lightformer intensity={2} rotation-x={Math.PI / 2} position={[0, 4, 0]} scale={[10, 1, 1]} />
-          <Lightformer intensity={2} rotation-x={Math.PI / 2} position={[0, 4, 3]} scale={[10, 1, 1]} />
-          <Lightformer intensity={2} rotation-x={Math.PI / 2} position={[0, 4, 6]} scale={[10, 1, 1]} />
-          <Lightformer intensity={2} rotation-x={Math.PI / 2} position={[0, 4, 9]} scale={[10, 1, 1]} />
-          {/* Sides */}
-          <Lightformer intensity={2} rotation-y={Math.PI / 2} position={[-50, 2, 0]} scale={[100, 2, 1]} />
-          <Lightformer intensity={2} rotation-y={-Math.PI / 2} position={[50, 2, 0]} scale={[100, 2, 1]} />
-          {/* McLaren orange key light - positioned to hit car, not floor */}
-          <Lightformer form="ring" color="#ff8000" intensity={10} scale={2} position={[8, 8, 5]} onUpdate={(self) => self.lookAt(0, 0.5, 0)} />
+          {/* Hex pattern visible in car body reflections */}
+          <HexCeiling intensity={2} position={[0, 6, 0]} />
+          {/* Symmetric side fills — reflection stays consistent as car rotates */}
+          <Lightformer intensity={1.2} rotation-y={Math.PI / 2} position={[-12, 3, 0]} scale={[20, 5, 1]} />
+          <Lightformer intensity={1.2} rotation-y={-Math.PI / 2} position={[12, 3, 0]} scale={[20, 5, 1]} />
+          {/* High overhead bar for top highlights on the body */}
+          <Lightformer intensity={1.5} rotation-x={Math.PI / 2} position={[0, 8, 0]} scale={[14, 6, 1]} />
         </Environment>
         
         {/* Post-processing effects */}
@@ -282,7 +339,14 @@ function App() {
           target={[0, 0, 0]}
         />
         
-        <Hotspots onHotspotClick={handleHotspotClick} focusMode={!!focusHotspot} hideHotspots={isQRModalOpen} />
+        {/* Hotspots for non-MCL40 models stay in world coords */}
+        {selectedModel !== 'mcl40' && (
+          <Hotspots
+            onHotspotClick={handleHotspotClick}
+            focusMode={!!focusHotspot}
+            hideHotspots={isQRModalOpen}
+          />
+        )}
       </Canvas>
       
       {/* Left-side click area to exit focus mode */}
@@ -313,9 +377,11 @@ function App() {
       )}
       
       {/* Model Selector */}
-      <ModelSelector 
+      <ModelSelector
         selectedModel={selectedModel}
         onModelChange={setSelectedModel}
+        driver={driver}
+        onDriverChange={setDriver}
       />
 
       {/* UI Overlay */}

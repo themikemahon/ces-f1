@@ -511,6 +511,13 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  z-index: 1000;
+  transition: opacity 600ms ease;
+}
+
+.loading-screen.fade-out {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .loading-content {
@@ -1213,6 +1220,42 @@ body {
 }
 
 .check-icon {
+  color: #ff8000;
+}
+
+/* Driver livery toggle (MCL40 only) */
+.driver-toggle {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+  background: rgba(0, 0, 0, 0.5);
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.driver-option {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.6);
+  padding: 6px 10px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 5px;
+  transition: all 0.2s ease;
+}
+
+.driver-option:hover {
+  color: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.driver-option.selected {
+  background: rgba(255, 128, 0, 0.2);
   color: #ff8000;
 }
 
